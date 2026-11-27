@@ -1,8 +1,6 @@
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
-import 'SignupScreen.dart';
-import 'main.dart';
+
 
 class WelcomeScreen extends StatelessWidget {
   final String name;
@@ -17,7 +15,7 @@ class WelcomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    
 
     return Scaffold(
       appBar: AppBar(

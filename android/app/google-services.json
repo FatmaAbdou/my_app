@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "153540998951",
+    "firebase_url": "https://book-nook-c0e17-default-rtdb.europe-west1.firebasedatabase.app",
+    "project_id": "book-nook-c0e17",
+    "storage_bucket": "book-nook-c0e17.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:153540998951:android:f73ff16552562a84101b02",
+        "android_client_info": {
+          "package_name": "com.example.my_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBI0nepYThePLhgaAunDLdVen_4oMg-W3Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

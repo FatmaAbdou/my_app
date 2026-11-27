@@ -1,12 +1,30 @@
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
-import 'BookScreen.dart';
-import 'SignupScreen.dart';
-import 'WelcomeScreen.dart';
+import 'screens/book_screen.dart';
+import 'screens/signup_screen.dart';
+import 'screens/welcome_screen.dart';
+import 'screens/auth_screen.dart';
+import 'firebase_options.dart';
+import 'services/presence_service.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Start presence automatically if a user is already signed in.
+  if (FirebaseAuth.instance.currentUser != null) {
+    await PresenceService.start();
+  }
+
   runApp(const BookNookApp());
 }
 
@@ -22,7 +40,8 @@ class BookNookApp extends StatefulWidget {
   State<BookNookApp> createState() => _BookNookAppState();
 }
 
-class _BookNookAppState extends State<BookNookApp> {
+class _BookNookAppState extends State<BookNookApp>
+    with WidgetsBindingObserver {
   ThemeMode _themeMode = ThemeMode.light;
 
   late final GoRouter _router;
@@ -30,6 +49,9 @@ class _BookNookAppState extends State<BookNookApp> {
   @override
   void initState() {
     super.initState();
+
+    // Listen for app lifecycle changes.
+    WidgetsBinding.instance.addObserver(this);
 
     _router = GoRouter(
       initialLocation: '/',
@@ -42,6 +64,16 @@ class _BookNookAppState extends State<BookNookApp> {
             );
           },
         ),
+
+        // Authentication screen
+        GoRoute(
+          path: '/auth',
+          builder: (context, state) {
+            return const AuthScreen();
+          },
+        ),
+
+        // Reader profile screen
         GoRoute(
           path: '/signup',
           builder: (context, state) {
@@ -52,6 +84,8 @@ class _BookNookAppState extends State<BookNookApp> {
             );
           },
         ),
+
+        // Welcome screen
         GoRoute(
           path: '/welcome',
           builder: (context, state) {
@@ -65,21 +99,39 @@ class _BookNookAppState extends State<BookNookApp> {
             );
           },
         ),
+
+        // Books screen
         GoRoute(
           path: '/books',
-          builder: (context, state) => BooksScreen(),
-          
+          builder: (context, state) {
+            return const BooksScreen();
+          },
         ),
       ],
     );
   }
 
+  // Handle changes to the app's lifecycle.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    debugPrint('App lifecycle state: $state');
+
+    if (FirebaseAuth.instance.currentUser == null) return;
+
+    if (state == AppLifecycleState.resumed) {
+      // App returned to the foreground.
+      unawaited(PresenceService.setOnline());
+    } else if (state == AppLifecycleState.paused) {
+      // App moved to the background.
+      unawaited(PresenceService.setOffline());
+    }
+  }
+
   void _toggleTheme() {
     setState(() {
- if (_themeMode == ThemeMode.light) {
+      if (_themeMode == ThemeMode.light) {
         _themeMode = ThemeMode.dark;
-      } 
- else {
+      } else {
         _themeMode = ThemeMode.light;
       }
     });
@@ -87,6 +139,9 @@ class _BookNookAppState extends State<BookNookApp> {
 
   @override
   void dispose() {
+    // Stop listening for lifecycle changes.
+    WidgetsBinding.instance.removeObserver(this);
+
     _router.dispose();
     super.dispose();
   }
@@ -194,6 +249,17 @@ class StartScreen extends StatelessWidget {
     required this.onToggleTheme,
   });
 
+  // Checks whether the user is already authenticated.
+  Future<void> _startExploring(BuildContext context) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      context.push('/auth');
+    } else {
+      await openAfterAuth(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -222,6 +288,7 @@ class StartScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 24),
+
                 Text(
                   'Book Nook',
                   style: TextStyle(
@@ -231,6 +298,7 @@ class StartScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 12),
+
                 Text(
                   'A quiet corner for curious minds.',
                   textAlign: TextAlign.center,
@@ -241,28 +309,18 @@ class StartScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 32),
 
-                // Browse books from the API
+                // Start exploring (authentication required)
                 ElevatedButton(
-                  onPressed: () => context.push('/books'),
+                  onPressed: () => _startExploring(context),
                   child: const Text(
-                    'Browse Books',
+                    'Start Exploring',
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-
-                // Create a reader profile
-                TextButton.icon(
-                  onPressed: () => context.push('/signup'),
-                  icon: const Icon(
-                    Icons.person_outline_rounded,
-                  ),
-                  label: const Text('Create Your Profile'),
-                ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
 
                 // Theme toggle
                 TextButton.icon(

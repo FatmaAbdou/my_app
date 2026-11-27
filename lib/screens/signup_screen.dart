@@ -1,6 +1,10 @@
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'package:my_app/validators.dart';
+import '../services/presence_service.dart';
 
 class SignUpScreen extends StatefulWidget {
   final ValueChanged<String> onContinue;
@@ -18,17 +22,58 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _nameController = TextEditingController();
-  final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _genreController = TextEditingController();
+
+  final String _email =
+      FirebaseAuth.instance.currentUser?.email ?? '';
 
   @override
   void dispose() {
     _nameController.dispose();
-    _emailController.dispose();
     _phoneController.dispose();
     _genreController.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveProfile() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please log in again.'),
+        ),
+      );
+      return;
+    }
+
+    final id = user.uid;
+    final name = _nameController.text.trim();
+
+    // Save the reader's profile in Firestore.
+    // The document ID is the user's Firebase Authentication UID.
+    FirebaseFirestore.instance
+        .collection('users')
+        .doc(id)
+        .set({
+      'userId': id,
+      'name': name,
+      'email': user.email,
+      'phone': _phoneController.text.trim(),
+      'favoriteGenre': _genreController.text.trim(),
+      'createdAt': FieldValue.serverTimestamp(),
+    }).catchError((error) {
+      debugPrint('Error saving profile: $error');
+    });
+
+    // Start the user's online presence in Realtime Database.
+    await PresenceService.start();
+
+    // Navigate to the next screen.
+    widget.onContinue(name);
   }
 
   @override
@@ -57,6 +102,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                 ),
                 const SizedBox(height: 20),
+
                 Text(
                   'Your Reading Journey Begins Here',
                   textAlign: TextAlign.center,
@@ -65,6 +111,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                       ),
                 ),
                 const SizedBox(height: 8),
+
                 Text(
                   'Tell us a little about yourself and the stories you love.',
                   textAlign: TextAlign.center,
@@ -85,16 +132,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 ),
                 const SizedBox(height: 16),
 
-                // Email
+                // Email from Firebase Authentication
                 TextFormField(
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
+                  initialValue: _email,
+                  readOnly: true,
                   decoration: const InputDecoration(
                     labelText: 'Email',
                     border: OutlineInputBorder(),
                     prefixIcon: Icon(Icons.email_outlined),
                   ),
-                  validator: Validators.validateEmail,
                 ),
                 const SizedBox(height: 16),
 
@@ -126,60 +172,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 const SizedBox(height: 24),
 
                 ElevatedButton.icon(
-                  onPressed: () {
-                    if (_formKey.currentState!.validate()) {
-                      widget.onContinue(_nameController.text.trim());
-                    }
-                  },
+                  onPressed: _saveProfile,
                   icon: const Icon(Icons.arrow_forward_rounded),
                   label: const Text('Continue'),
                 ),
-                
               ],
             ),
-          
           ),
         ),
       ),
     );
-  }
-}
-
-class Validators {
-  static String? validateName(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Please enter your name';
-    }
-
-    return null;
-  }
-
-  static String? validateEmail(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Please enter your email';
-    }
-
-    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
-        .hasMatch(value.trim())) {
-      return 'Please enter a valid email';
-    }
-
-    return null;
-  }
-
-  static String? validatePhone(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Please enter your phone number';
-    }
-
-    return null;
-  }
-
-  static String? validateGenre(String? value) {
-    if (value == null || value.trim().isEmpty) {
-      return 'Please enter your favorite book genre';
-    }
-
-    return null;
   }
 }
