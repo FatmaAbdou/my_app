@@ -23,3 +23,4 @@ String lastSeenText(int? millis, {DateTime? now}) {
 
   return '${difference.inDays} d ago';
 }
+

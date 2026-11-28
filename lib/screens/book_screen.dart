@@ -1,12 +1,18 @@
 
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:sensors_plus/sensors_plus.dart';
 
 import '../book.dart';
 import '../cover_image.dart';
 import '../books_view_model.dart';
 import '../favorite_books_screen.dart';
+import '../calibration_store.dart';
 import 'profile_screen.dart';
 import 'buddies_screen.dart';
+import 'bookshops_screen.dart';
 
 // Displays books fetched from Open Library.
 class BooksScreen extends StatefulWidget {
@@ -19,17 +25,186 @@ class BooksScreen extends StatefulWidget {
 class _BooksScreenState extends State<BooksScreen> {
   late final BooksViewModel viewModel;
 
+  StreamSubscription<AccelerometerEvent>? _shakeSubscription;
+
+  final CalibrationStore _calibrationStore = CalibrationStore();
+
+  List<double> _offsets = [0.0, 0.0, 0.0];
+
+  DateTime? _lastShakeTime;
+
+  bool _showingSurpriseDialog = false;
+
   @override
   void initState() {
     super.initState();
 
     viewModel = BooksViewModel();
     viewModel.load();
+
+    _loadCalibrationOffsets();
+
+    // Listen for phone movement.
+    _shakeSubscription = accelerometerEventStream().listen(
+      _onAccelerometerEvent,
+      onError: (error) {
+        debugPrint('Accelerometer error: $error');
+      },
+    );
+  }
+
+  // Load saved calibration offsets.
+  // If calibration was skipped, the default offsets are zero.
+  Future<void> _loadCalibrationOffsets() async {
+    try {
+      final offsets = await _calibrationStore.loadOffsets();
+
+      if (!mounted) return;
+
+      setState(() {
+        _offsets = offsets;
+      });
+    } catch (e) {
+      debugPrint('Could not load calibration offsets: $e');
+    }
+  }
+
+  // Detect shaking using corrected accelerometer readings.
+  void _onAccelerometerEvent(AccelerometerEvent event) {
+    if (!mounted) return;
+
+    // Ignore shakes if BooksScreen is not currently visible.
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+
+    // Do not open another dialog if one is already showing.
+    if (_showingSurpriseDialog) return;
+
+    // Correct readings using saved calibration offsets.
+    final x = event.x - _offsets[0];
+    final y = event.y - _offsets[1];
+    final z = event.z - _offsets[2];
+
+    // Calculate total acceleration force.
+    final force = math.sqrt(
+      x * x + y * y + z * z,
+    );
+
+    // Detect a shake when force differs significantly from gravity.
+    if ((force - 9.81).abs() > 8.0) {
+      final now = DateTime.now();
+
+      // Debounce: allow only one detection per second.
+      if (_lastShakeTime != null &&
+          now.difference(_lastShakeTime!) <
+              const Duration(seconds: 1)) {
+        return;
+      }
+
+      _lastShakeTime = now;
+
+      _showSurpriseBook();
+    }
+  }
+
+  // Display a randomly selected book.
+  Future<void> _showSurpriseBook() async {
+    if (!mounted ||
+        _showingSurpriseDialog ||
+        viewModel.books.isEmpty) {
+      return;
+    }
+
+    final random = math.Random();
+
+    final Book book = viewModel.books[
+        random.nextInt(viewModel.books.length)];
+
+    _showingSurpriseDialog = true;
+
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) {
+          return AlertDialog(
+            title: const Text('Surprise Me!'),
+
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                CoverImage(
+                  url: book.coverUrl,
+                ),
+
+                const SizedBox(height: 16),
+
+                Text(
+                  book.title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 8),
+
+                Text(
+                  'By ${book.author}',
+                  textAlign: TextAlign.center,
+                ),
+
+                if (book.firstPublishYear != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'First published: ${book.firstPublishYear}',
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ],
+            ),
+
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                },
+                child: const Text('Shake again'),
+              ),
+
+              ElevatedButton.icon(
+                onPressed: () {
+                  // Save the selected book to favorites.
+                  viewModel.toggleFavorite(book.title);
+
+                  Navigator.pop(dialogContext);
+
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Book saved to Favorite Books!',
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.favorite),
+                label: const Text('Save to Reading List'),
+              ),
+            ],
+          );
+        },
+      );
+    } finally {
+      _showingSurpriseDialog = false;
+    }
   }
 
   @override
   void dispose() {
+    // Stop listening to the accelerometer.
+    _shakeSubscription?.cancel();
+
     viewModel.dispose();
+
     super.dispose();
   }
 
@@ -39,17 +214,34 @@ class _BooksScreenState extends State<BooksScreen> {
       appBar: AppBar(
         title: const Text('Explore Books'),
         actions: [
+          // Open nearby bookshops.
+          IconButton(
+            icon: const Icon(Icons.storefront),
+            tooltip: 'Bookshops Near You',
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (context) => const BookshopsScreen(),
+                ),
+              );
+            },
+          ),
+
           // Open the user's profile.
           IconButton(
             icon: const Icon(Icons.person),
             tooltip: 'My Profile',
-            onPressed: () {
-              Navigator.push(
+            onPressed: () async {
+              await Navigator.push<void>(
                 context,
                 MaterialPageRoute(
                   builder: (context) => const ProfileScreen(),
                 ),
               );
+
+              // Reload offsets in case the user recalibrated.
+              await _loadCalibrationOffsets();
             },
           ),
 
@@ -103,7 +295,7 @@ class _BooksScreenState extends State<BooksScreen> {
               );
             }
 
-            // Show an error only if there are no cached books to display.
+            // Show an error only if there are no cached books.
             if (viewModel.errorMessage != null &&
                 viewModel.books.isEmpty) {
               return Center(
@@ -143,7 +335,7 @@ class _BooksScreenState extends State<BooksScreen> {
             return Column(
               children: [
                 // If fetching failed but cached books exist,
-                // display the books and a small offline message.
+                // display the books and an offline message.
                 if (viewModel.errorMessage != null)
                   Container(
                     width: double.infinity,
